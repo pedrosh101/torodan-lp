@@ -6,6 +6,10 @@ import "@fontsource/poppins/latin-400";
 import "@fontsource/poppins/latin-600";
 import "@fontsource/poppins/latin-700";
 import "@fontsource/playfair-display/latin-700";
+import "@fontsource/anton/latin-400";
+
+/** Fonte condensada de títulos de capa (carrosséis). */
+export const CONDENSED_FONT = "Anton";
 
 export const FONT_STYLES: Record<
   FontStyle,
@@ -25,5 +29,6 @@ export async function ensureFonts(style: FontStyle): Promise<void> {
     document.fonts.load(`400 48px "${f.body}"`, sample),
     document.fonts.load(`600 48px "${f.body}"`, sample),
     document.fonts.load(`700 48px "${f.body}"`, sample),
+    document.fonts.load(`400 48px "${CONDENSED_FONT}"`, sample),
   ]).catch(() => undefined);
 }

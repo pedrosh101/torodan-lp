@@ -1,4 +1,4 @@
-// Tipos centrais da Torodan Creative.
+// Tipos centrais da Torodan Studio.
 // Os projetos são salvos como JSON simples (ver `Project`) para que possam
 // ser reabertos e, no futuro, migrados para PostgreSQL/Prisma sem mudanças.
 
@@ -6,11 +6,30 @@ export type FieldKey = "title" | "subtitle" | "description" | "price" | "footer"
 
 export type Format = "feed" | "square" | "story";
 
-export const FORMATS: Record<Format, { label: string; w: number; h: number }> = {
-  feed: { label: "Feed 4:5", w: 1080, h: 1350 },
-  square: { label: "Feed quadrado", w: 1080, h: 1080 },
-  story: { label: "Stories", w: 1080, h: 1920 },
+export const FORMATS: Record<Format, { label: string; short: string; w: number; h: number }> = {
+  feed: { label: "Feed 4:5", short: "Feed", w: 1080, h: 1350 },
+  square: { label: "Quadrado 1:1", short: "Quadrado", w: 1080, h: 1080 },
+  story: { label: "Stories 9:16", short: "Stories", w: 1080, h: 1920 },
 };
+
+/** Medidas que os layouts usam para se adaptar a cada formato. */
+export type Frame = {
+  w: number;
+  h: number;
+  format: Format;
+  /** Margem lateral. */
+  pad: number;
+  /** Primeiro y seguro para conteúdo (Stories reservam o topo para a interface do app). */
+  top: number;
+  /** Último y seguro para conteúdo. */
+  bottom: number;
+};
+
+export function frameOf(format: Format): Frame {
+  const { w, h } = FORMATS[format];
+  const story = format === "story";
+  return { w, h, format, pad: 72, top: story ? 260 : 72, bottom: story ? h - 270 : h - 72 };
+}
 
 export type Objective =
   | "promocao"
@@ -62,7 +81,8 @@ export const SEGMENTS = [
 
 // ---------- Templates ----------
 
-type Cond = FieldKey | "image" | "logo";
+/** "carousel": só em carrosséis; "notLast": exceto no último slide. */
+type Cond = FieldKey | "image" | "logo" | "carousel" | "notLast";
 type LayerBase = { showIf?: Cond };
 
 export type RectLayer = LayerBase & {
@@ -94,14 +114,14 @@ export type TextLayer = LayerBase & {
   type: "text";
   /** Campo editável que alimenta o texto… */
   field?: FieldKey;
-  /** …ou um texto fixo do template. */
+  /** …ou um texto fixo do template ({n} = número do slide, ex.: 01). */
   literal?: string;
   x: number;
   y: number;
   w: number;
   h: number;
   size: number;
-  font: "display" | "body";
+  font: "display" | "body" | "condensed";
   weight?: 400 | 600 | 700;
   color: Fill;
   align?: TextAlign;
@@ -131,7 +151,32 @@ export type ImageLayer = LayerBase & {
   color?: Fill;
 };
 
-export type Layer = RectLayer | GradientLayer | TextLayer | ImageLayer;
+/** Bolinhas de paginação do carrossel. */
+export type PagerLayer = LayerBase & {
+  type: "pager";
+  x: number;
+  y: number;
+  w: number;
+  color: Fill;
+};
+
+/** Seta "deslize →". */
+export type ArrowLayer = LayerBase & {
+  type: "arrow";
+  x: number;
+  y: number;
+  /** Tamanho (largura) da seta. */
+  w: number;
+  color: Fill;
+};
+
+export type Layer =
+  | RectLayer
+  | GradientLayer
+  | TextLayer
+  | ImageLayer
+  | PagerLayer
+  | ArrowLayer;
 
 export type FieldDef = {
   key: FieldKey;
@@ -141,38 +186,70 @@ export type FieldDef = {
   maxLength: number;
 };
 
-export type LayoutDef = { id: string; name: string; layers: Layer[] };
+export type LayoutDef = {
+  id: string;
+  name: string;
+  /** Monta as camadas para o formato pedido. */
+  build: (f: Frame) => Layer[];
+};
+
+/** Tipo de slide (posts simples têm um só: "main"). */
+export type SlideKind = {
+  id: string;
+  name: string;
+  fields: FieldDef[];
+  usesImage: boolean;
+  /** Foto não obrigatória (não pede confirmação ao baixar sem foto). */
+  imageOptional?: boolean;
+  imageLabel?: string;
+  defaults: Partial<Record<FieldKey, string>>;
+  layouts: LayoutDef[];
+};
 
 export type Template = {
   id: string;
   name: string;
   description: string;
   objective: Objective;
-  format: Format;
-  fields: FieldDef[];
-  usesImage: boolean;
-  imageLabel?: string;
-  defaults: Partial<Record<FieldKey, string>>;
-  layouts: LayoutDef[];
+  /** Formatos em que o modelo funciona. */
+  formats: Format[];
+  defaultFormat: Format;
+  kinds: SlideKind[];
+  /** Presente apenas em carrosséis. */
+  carousel?: {
+    /** Sequência inicial de slides (ids de `kinds`). */
+    sequence: string[];
+    /** Tipos que o usuário pode adicionar. */
+    addable: string[];
+    min: number;
+    max: number;
+  };
 };
 
 // ---------- Projetos ----------
 
 export type AlignChoice = "auto" | TextAlign;
 
-/** Estado editável de uma arte (é o que entra no histórico de desfazer). */
-export type ArtState = {
+export type Slide = {
+  kind: string;
   layoutId: string;
-  paletteId: PaletteId;
-  align: AlignChoice;
-  showLogo: boolean;
   fields: Partial<Record<FieldKey, string>>;
   /** Id da foto salva no armazenamento de assets. */
   imageAssetId: string | null;
 };
 
+/** Estado editável de uma arte (é o que entra no histórico de desfazer). */
+export type ArtState = {
+  format: Format;
+  paletteId: PaletteId;
+  align: AlignChoice;
+  showLogo: boolean;
+  /** Posts simples têm 1 slide; carrosséis têm vários. */
+  slides: Slide[];
+};
+
 export type Project = ArtState & {
-  version: 1;
+  version: 2;
   id: string;
   name: string;
   templateId: string;

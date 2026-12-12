@@ -1,12 +1,13 @@
 import Konva from "konva";
 import { useEffect, useMemo, useState } from "react";
-import { Group, Image as KImage, Layer as KLayer, Rect, Stage, Text } from "react-konva";
-import { FONT_STYLES, ensureFonts } from "../lib/fonts";
+import { Circle, Group, Image as KImage, Layer as KLayer, Line, Rect, Stage, Text } from "react-konva";
+import { CONDENSED_FONT, FONT_STYLES, ensureFonts } from "../lib/fonts";
 import { mix, rgba } from "../lib/color";
 import { HINT_NAME } from "../lib/export";
 import { buildPalette } from "../lib/palettes";
-import { getLayout } from "../templates";
+import { getKind, getLayout } from "../templates";
 import {
+  ArrowLayer,
   ArtState,
   Brand,
   FORMATS,
@@ -14,15 +15,25 @@ import {
   GradientLayer,
   ImageLayer,
   Layer,
+  PagerLayer,
   Palette,
   RectLayer,
+  Slide,
   Template,
   TextLayer,
+  frameOf,
 } from "../types";
 
 export type ArtCanvasProps = {
   template: Template;
-  state: Pick<ArtState, "layoutId" | "paletteId" | "align" | "showLogo" | "fields">;
+  /** Opções globais da arte (formato, paleta, alinhamento, logo). */
+  state: Pick<ArtState, "format" | "paletteId" | "align" | "showLogo">;
+  /** Slide a desenhar (posts simples têm um só). */
+  slide: Slide;
+  slideIndex?: number;
+  slideCount?: number;
+  /** Posição deste slide entre os do mesmo tipo (1, 2, 3…), para "{n}". */
+  kindOrdinal?: number;
   brand: Brand;
   /** URL (blob:) da foto escolhida pelo usuário. */
   imageUrl: string | null;
@@ -31,6 +42,8 @@ export type ArtCanvasProps = {
   stageRef?: { current: Konva.Stage | null };
   /** Mostra dicas visuais (ex.: "Adicione sua foto") — nunca exportadas. */
   showHints?: boolean;
+  /** Chamado quando fontes, foto e logotipo já estão desenhados. */
+  onReady?: () => void;
 };
 
 const resolve = (fill: Fill, p: Palette): string =>
@@ -163,8 +176,9 @@ function TextNode({
   fontsKey: number;
 }) {
   const fonts = FONT_STYLES[brand.fontStyle];
-  const family = l.font === "display" ? fonts.display : fonts.body;
-  const weight = l.weight ?? (l.font === "display" ? 700 : 400);
+  const family =
+    l.font === "condensed" ? CONDENSED_FONT : l.font === "display" ? fonts.display : fonts.body;
+  const weight = l.font === "condensed" ? 400 : l.weight ?? (l.font === "display" ? 700 : 400);
   const content = l.upper ? value.toUpperCase() : value;
   const size = useMemo(
     () => fitFontSize(content, l, family, weight),
@@ -317,24 +331,76 @@ function ImageNode({
   return <KImage image={image} x={x} y={y} width={w} height={h} />;
 }
 
+function PagerNode({ l, p, index, count }: { l: PagerLayer; p: Palette; index: number; count: number }) {
+  const color = resolve(l.color, p);
+  const r = 6;
+  const gap = 18;
+  const active = 26;
+  const total = (count - 1) * (2 * r + gap) + active + (count > 0 ? 0 : 0);
+  let x = l.x + (l.w - total) / 2;
+  const dots = [];
+  for (let i = 0; i < count; i++) {
+    const on = i === index;
+    dots.push(
+      on ? (
+        <Rect key={i} x={x} y={l.y - r} width={active} height={2 * r} cornerRadius={r} fill={color} />
+      ) : (
+        <Circle key={i} x={x + r} y={l.y} radius={r} fill={color} opacity={0.4} />
+      )
+    );
+    x += (on ? active : 2 * r) + gap;
+  }
+  return <>{dots}</>;
+}
+
+function ArrowNode({ l, p }: { l: ArrowLayer; p: Palette }) {
+  const s = l.w;
+  return (
+    <Group x={l.x} y={l.y}>
+      <Line
+        points={[0, s / 2, s, s / 2]}
+        stroke={resolve(l.color, p)}
+        strokeWidth={Math.max(4, s * 0.075)}
+        lineCap="round"
+      />
+      <Line
+        points={[s * 0.62, s * 0.2, s, s / 2, s * 0.62, s * 0.8]}
+        stroke={resolve(l.color, p)}
+        strokeWidth={Math.max(4, s * 0.075)}
+        lineCap="round"
+        lineJoin="round"
+      />
+    </Group>
+  );
+}
+
 // ---------- componente principal ----------
 
 export default function ArtCanvas({
   template,
   state,
+  slide,
+  slideIndex = 0,
+  slideCount = 1,
+  kindOrdinal = 1,
   brand,
   imageUrl,
   width,
   stageRef,
   showHints = false,
+  onReady,
 }: ArtCanvasProps) {
-  const fmt = FORMATS[template.format];
+  const fmt = FORMATS[state.format];
   const scale = width / fmt.w;
   const palette = useMemo(
     () => buildPalette(state.paletteId, brand),
     [state.paletteId, brand]
   );
-  const layout = getLayout(template, state.layoutId);
+  const kind = getKind(template, slide.kind);
+  const layers = useMemo(
+    () => getLayout(kind, slide.layoutId).build(frameOf(state.format)),
+    [kind, slide.layoutId, state.format]
+  );
 
   const photo = useHtmlImage(imageUrl);
   const logoImg = useHtmlImage(brand.logo);
@@ -348,6 +414,16 @@ export default function ArtCanvas({
     };
   }, [brand.fontStyle]);
 
+  // Avisa quando tudo que depende de arquivos externos já foi desenhado.
+  const ready =
+    fontsKey > 0 && (!imageUrl || !!photo) && (!brand.logo || !!logoImg);
+  useEffect(() => {
+    if (!ready || !onReady) return;
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => onReady()));
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   const visible = (l: Layer): boolean => {
     if (l.type === "image" && l.source === "logo") {
       if (!state.showLogo) return false;
@@ -356,7 +432,9 @@ export default function ArtCanvas({
     if (!l.showIf) return true;
     if (l.showIf === "image") return !!photo;
     if (l.showIf === "logo") return state.showLogo;
-    return (state.fields[l.showIf] ?? "").trim().length > 0;
+    if (l.showIf === "carousel") return slideCount > 1;
+    if (l.showIf === "notLast") return slideCount > 1 && slideIndex < slideCount - 1;
+    return (slide.fields[l.showIf] ?? "").trim().length > 0;
   };
 
   return (
@@ -370,15 +448,21 @@ export default function ArtCanvas({
       }}
     >
       <KLayer key={fontsKey} listening={false}>
-        {layout.layers.map((l, i) => {
+        {layers.map((l, i) => {
           if (!visible(l)) return null;
           switch (l.type) {
             case "rect":
               return <RectNode key={i} l={l} p={palette} />;
             case "gradient":
               return <GradientNode key={i} l={l} p={palette} />;
+            case "pager":
+              return <PagerNode key={i} l={l} p={palette} index={slideIndex} count={slideCount} />;
+            case "arrow":
+              return <ArrowNode key={i} l={l} p={palette} />;
             case "text": {
-              const value = l.field ? state.fields[l.field] ?? "" : l.literal ?? "";
+              const value = l.field
+                ? slide.fields[l.field] ?? ""
+                : (l.literal ?? "").replace("{n}", String(kindOrdinal).padStart(2, "0"));
               return (
                 <TextNode
                   key={i}

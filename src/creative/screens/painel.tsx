@@ -22,9 +22,12 @@ export default function Painel() {
     if (!window.confirm(`Excluir "${p.name}"? Essa ação não pode ser desfeita.`)) return;
     projectRepo.remove(p.id);
     const rest = projectRepo.list();
-    // Libera a foto se nenhum outro projeto a usa.
-    if (p.imageAssetId && !rest.some((r) => r.imageAssetId === p.imageAssetId)) {
-      deleteAsset(p.imageAssetId).catch(() => undefined);
+    // Libera as fotos que nenhum outro projeto usa.
+    const inUse = new Set(rest.flatMap((r) => r.slides.map((s) => s.imageAssetId)));
+    for (const s of p.slides) {
+      if (s.imageAssetId && !inUse.has(s.imageAssetId)) {
+        deleteAsset(s.imageAssetId).catch(() => undefined);
+      }
     }
     setProjects(rest);
   }
@@ -33,11 +36,11 @@ export default function Painel() {
 
   return (
     <CreativeShell>
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl sm:text-4xl font-semibold">
-              {configured ? `Olá, ${brand.name}!` : "Bem-vindo à Torodan Creative"}
+            <h1 className="text-2xl sm:text-4xl font-semibold break-words">
+              {configured ? `Olá, ${brand.name}!` : "Bem-vindo à Torodan Studio"}
             </h1>
             <p className="mt-2 text-lg text-clr1/80">
               Crie uma publicação para suas redes em poucos minutos.
@@ -115,7 +118,8 @@ export default function Painel() {
                 </Link>
                 <p className="mt-3 font-semibold truncate">{p.name}</p>
                 <p className="text-xs text-clr1/60">
-                  {t ? FORMATS[t.format].label : ""} ·{" "}
+                  {FORMATS[p.format]?.short ?? ""}
+                  {t?.carousel ? ` · carrossel (${p.slides.length})` : ""} ·{" "}
                   {new Date(p.updatedAt).toLocaleDateString("pt-BR")}
                 </p>
                 <div className="mt-2 flex items-center justify-between text-sm">

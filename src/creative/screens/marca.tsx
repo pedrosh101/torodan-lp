@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import Art from "@/creative/components/Art";
+import { FitArt } from "@/creative/components/Art";
 import CreativeShell from "@/creative/components/CreativeShell";
 import { useBrand } from "@/creative/hooks/useBrand";
 import { prepareLogoFile } from "@/creative/lib/assets";
@@ -14,7 +14,7 @@ import { getTemplate } from "@/creative/templates";
 import { Brand, FontStyle, SEGMENTS } from "@/creative/types";
 
 const input =
-  "w-full rounded-md border border-clr1/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-clr3";
+  "w-full rounded-md border border-clr1/20 bg-white px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-clr3";
 
 function ColorField({
   label,
@@ -85,12 +85,13 @@ export default function Marca() {
   }
 
   const previewBrand = { ...draft, name: draft.name || "Sua Marca" };
+  const previewState = initialState(template, previewBrand);
 
   return (
     <CreativeShell>
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 grid gap-10 lg:grid-cols-[1fr_380px]">
-        <div>
-          <h1 className="text-3xl sm:text-4xl font-semibold">Identidade visual</h1>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-10 grid gap-8 lg:gap-10 lg:grid-cols-[1fr_380px]">
+        <div className="order-2 lg:order-1">
+          <h1 className="text-2xl sm:text-4xl font-semibold">Identidade visual</h1>
           <p className="mt-2 text-lg text-clr1/80">
             Preencha uma vez. Todas as suas artes usam esses dados automaticamente.
           </p>
@@ -169,7 +170,7 @@ export default function Marca() {
               {logoError && <p className="text-sm text-red-700 mt-1">{logoError}</p>}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
               <ColorField label="Cor principal" value={draft.primary} onChange={(v) => update({ primary: v })} />
               <ColorField label="Cor secundária" value={draft.secondary} onChange={(v) => update({ secondary: v })} />
               <ColorField label="Cor de destaque" value={draft.accent} onChange={(v) => update({ accent: v })} />
@@ -237,18 +238,19 @@ export default function Marca() {
           </div>
         </div>
 
-        <aside className="lg:sticky lg:top-6 self-start">
+        <aside className="order-1 lg:order-2 lg:sticky lg:top-6 self-start">
           <p className="text-sm font-semibold text-clr1/60 uppercase tracking-wide mb-3">
             Prévia
           </p>
-          <div className="shadow-xl inline-block">
+          <div className="shadow-xl mx-auto" style={{ maxWidth: 340 }}>
             {loaded && (
-              <Art
+              <FitArt
                 template={template}
-                state={initialState(template, previewBrand)}
+                state={previewState}
+                slide={previewState.slides[0]}
                 brand={previewBrand}
                 imageUrl={null}
-                width={340}
+                maxWidth={340}
               />
             )}
           </div>

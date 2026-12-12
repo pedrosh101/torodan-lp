@@ -42,18 +42,40 @@ export function uid(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export async function putAsset(blob: Blob): Promise<string> {
+// Cópia em memória: a foto aparece mesmo se o IndexedDB estiver indisponível
+// (ex.: navegação privada em alguns celulares). Só não sobrevive ao recarregar.
+const memory = new Map<string, Blob>();
+
+export async function putAsset(blob: Blob): Promise<{ id: string; persisted: boolean }> {
   const id = uid();
-  await run("readwrite", (s) => s.put(blob, id));
-  return id;
+  memory.set(id, blob);
+  try {
+    await run("readwrite", (s) => s.put(blob, id));
+    return { id, persisted: true };
+  } catch {
+    return { id, persisted: false };
+  }
 }
 
 export async function getAsset(id: string): Promise<Blob | undefined> {
-  return run<Blob | undefined>("readonly", (s) => s.get(id));
+  const cached = memory.get(id);
+  if (cached) return cached;
+  try {
+    const blob = await run<Blob | undefined>("readonly", (s) => s.get(id));
+    if (blob) memory.set(id, blob);
+    return blob;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function deleteAsset(id: string): Promise<void> {
-  await run("readwrite", (s) => s.delete(id));
+  memory.delete(id);
+  try {
+    await run("readwrite", (s) => s.delete(id));
+  } catch {
+    /* sem problema */
+  }
 }
 
 function loadImage(file: Blob): Promise<HTMLImageElement> {
@@ -66,7 +88,7 @@ function loadImage(file: Blob): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("Não foi possível ler a imagem."));
+      reject(new Error("decode"));
     };
     img.src = url;
   });

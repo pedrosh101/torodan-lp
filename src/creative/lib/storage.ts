@@ -2,6 +2,7 @@
 // aqui, para trocar por API + Prisma/PostgreSQL na Fase 2 sem tocar nas telas.
 
 import type { Brand, Project } from "../types";
+import { migrateProject } from "./projects";
 
 const BRAND_KEY = "torodan-creative:brand:v1";
 const PROJECTS_KEY = "torodan-creative:projects:v1";
@@ -37,6 +38,12 @@ function write(key: string, value: unknown): boolean {
   }
 }
 
+function readAll(): Project[] {
+  return (read<unknown[]>(PROJECTS_KEY) ?? [])
+    .map(migrateProject)
+    .filter((p): p is Project => !!p);
+}
+
 export const brandRepo = {
   get(): Brand {
     return { ...DEFAULT_BRAND, ...(read<Partial<Brand>>(BRAND_KEY) ?? {}) };
@@ -51,21 +58,20 @@ export const brandRepo = {
 
 export const projectRepo = {
   list(): Project[] {
-    const all = read<Project[]>(PROJECTS_KEY) ?? [];
-    return [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return [...readAll()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
   get(id: string): Project | null {
-    return (read<Project[]>(PROJECTS_KEY) ?? []).find((p) => p.id === id) ?? null;
+    return readAll().find((p) => p.id === id) ?? null;
   },
   save(project: Project): boolean {
-    const all = read<Project[]>(PROJECTS_KEY) ?? [];
+    const all = readAll();
     const i = all.findIndex((p) => p.id === project.id);
     if (i >= 0) all[i] = project;
     else all.push(project);
     return write(PROJECTS_KEY, all);
   },
   remove(id: string): Project | null {
-    const all = read<Project[]>(PROJECTS_KEY) ?? [];
+    const all = readAll();
     const removed = all.find((p) => p.id === id) ?? null;
     write(PROJECTS_KEY, all.filter((p) => p.id !== id));
     return removed;
