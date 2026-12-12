@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Art from "@/creative/components/Art";
 import BottomSheet, { Snap } from "@/creative/components/BottomSheet";
-import EditorPanel, { getTabs, PanelTabBar, SlideOps, TabId } from "@/creative/components/EditorPanel";
+import EditorPanel, { getTabs, PanelTabBar, PICKER_FLAG, SlideOps, TabId } from "@/creative/components/EditorPanel";
 import ExportMenu, { ExportRequest } from "@/creative/components/ExportMenu";
 import type { ExportJob } from "@/creative/components/Exporter";
 import { useAsset, useAssetUrl } from "@/creative/hooks/useAssetUrl";
@@ -110,6 +110,7 @@ function EditorScreen({
   const [snap, setSnap] = useState<Snap>("half");
   const [job, setJob] = useState<(ExportJob & { mode: "download" | "share" }) | null>(null);
   const [canShare, setCanShare] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const thumbRef = useRef<string | undefined>(initial.thumbnail);
   const createdUrl = useRef(!isNew);
@@ -126,6 +127,36 @@ function EditorScreen({
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "content";
 
   useEffect(() => setCanShare(canShareFiles()), []);
+
+  // Voltou da galeria? Se o navegador recarregou a página enquanto ela estava aberta,
+  // a pista gravada ao abrir o seletor continua aqui. Se a página sobreviveu, ela mesma
+  // apaga a pista pouco depois de voltar.
+  useEffect(() => {
+    try {
+      const t = Number(window.sessionStorage.getItem(PICKER_FLAG));
+      if (t && Date.now() - t < 10 * 60_000) {
+        window.sessionStorage.removeItem(PICKER_FLAG);
+        setTab("photo");
+        setBanner(
+          "O navegador recarregou a página enquanto a galeria estava aberta (comum em celulares com pouca memória). Seu projeto foi salvo — escolha a foto novamente."
+        );
+      }
+    } catch {
+      /* sem problema */
+    }
+    const clearSoon = () => {
+      if (document.visibilityState !== "visible") return;
+      setTimeout(() => {
+        try {
+          window.sessionStorage.removeItem(PICKER_FLAG);
+        } catch {
+          /* sem problema */
+        }
+      }, 4000);
+    };
+    document.addEventListener("visibilitychange", clearSoon);
+    return () => document.removeEventListener("visibilitychange", clearSoon);
+  }, []);
 
   // ---- tamanho da prévia: cabe na área disponível ----
   const [wrapRef, size] = useElementSize<HTMLDivElement>();
@@ -295,6 +326,7 @@ function EditorScreen({
       onChange={(u, key) => set(u, key)}
       ops={ops}
       tab={isDesktop ? undefined : activeTab}
+      onBeforePick={() => persistRef.current()}
     />
   );
 
@@ -334,6 +366,14 @@ function EditorScreen({
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+          {banner && (
+            <div role="alert" className="shrink-0 flex items-start gap-3 bg-[#F7C04A]/30 border-b border-[#F7C04A] px-4 py-2.5 text-sm">
+              <span className="flex-1">{banner}</span>
+              <button onClick={() => setBanner(null)} aria-label="Fechar aviso" className="font-semibold px-1">
+                ✕
+              </button>
+            </div>
+          )}
           <div
             ref={wrapRef}
             className="flex-1 min-h-0 bg-clr1/5 flex items-center justify-center overflow-hidden"
@@ -352,6 +392,9 @@ function EditorScreen({
                   width={width}
                   stageRef={stageRef}
                   showHints
+                  onImageError={() =>
+                    setBanner("A foto foi processada, mas o navegador não conseguiu exibi-la. Tente outra foto.")
+                  }
                 />
               </div>
             )}

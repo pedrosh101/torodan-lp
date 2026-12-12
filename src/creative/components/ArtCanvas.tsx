@@ -50,6 +50,8 @@ export type ArtCanvasProps = {
   showHints?: boolean;
   /** Chamado quando fontes, foto e logotipo já estão desenhados. */
   onReady?: () => void;
+  /** Chamado se o navegador não conseguir exibir a foto. */
+  onImageError?: () => void;
 };
 
 const resolve = (fill: Fill, p: Palette): string =>
@@ -63,7 +65,7 @@ export function resolveTitleColor(value: string, brand: Brand): string {
   return value;
 }
 
-function useHtmlImage(url: string | null): HTMLImageElement | null {
+function useHtmlImage(url: string | null, onError?: () => void): HTMLImageElement | null {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   useEffect(() => {
     if (!url) {
@@ -73,11 +75,16 @@ function useHtmlImage(url: string | null): HTMLImageElement | null {
     let cancelled = false;
     const el = new window.Image();
     el.onload = () => !cancelled && setImg(el);
-    el.onerror = () => !cancelled && setImg(null);
+    el.onerror = () => {
+      if (cancelled) return;
+      setImg(null);
+      onError?.();
+    };
     el.src = url;
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
   return img;
 }
@@ -405,6 +412,7 @@ export default function ArtCanvas({
   stageRef,
   showHints = false,
   onReady,
+  onImageError,
 }: ArtCanvasProps) {
   const fmt = FORMATS[state.format];
   const scale = width / fmt.w;
@@ -418,7 +426,7 @@ export default function ArtCanvas({
     [kind, slide.layoutId, state.format]
   );
 
-  const photo = useHtmlImage(imageUrl);
+  const photo = useHtmlImage(imageUrl, onImageError);
   const logoImg = useHtmlImage(brand.logo);
 
   const [fontsKey, setFontsKey] = useState(0);

@@ -16,6 +16,9 @@ import {
   frameOf,
 } from "../types";
 
+/** Pista gravada ao abrir a galeria; se a página recarregar, ela ainda estará lá. */
+export const PICKER_FLAG = "torodan-creative:picker";
+
 export type TabId = "slides" | "content" | "photo" | "layout" | "style";
 
 export type SlideOps = {
@@ -101,6 +104,8 @@ type Props = {
   ops: SlideOps;
   /** Mostra todas as seções (desktop) ou só a aba escolhida (celular). */
   tab?: TabId;
+  /** Chamado logo antes de abrir a galeria (o editor salva o projeto). */
+  onBeforePick?: () => void;
 };
 
 export default function EditorPanel(props: Props) {
@@ -113,12 +118,12 @@ export default function EditorPanel(props: Props) {
   );
 }
 
-function Block({ id, template, state, index, brand, hasImage, onChange, ops }: Props & { id: TabId }) {
+function Block({ id, template, state, index, brand, hasImage, onChange, ops, onBeforePick }: Props & { id: TabId }) {
   const slide = state.slides[index];
   const kind = getKind(template, slide.kind);
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ type: "error" | "warn"; text: string } | null>(null);
+  const [note, setNote] = useState<{ type: "error" | "warn" | "info"; text: string } | null>(null);
   const carousel = template.carousel;
 
   const patchSlide = (fn: (s: Slide) => Slide, key?: string) =>
@@ -127,23 +132,47 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
       key
     );
 
+  function openPicker() {
+    // Celulares com pouca memória podem recarregar a página enquanto a galeria está
+    // aberta: salvamos o projeto antes e deixamos uma pista para avisar ao voltar.
+    onBeforePick?.();
+    try {
+      window.sessionStorage.setItem(PICKER_FLAG, String(Date.now()));
+    } catch {
+      /* sem problema */
+    }
+    fileRef.current?.click();
+  }
+
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const input = e.target;
+    try {
+      window.sessionStorage.removeItem(PICKER_FLAG);
+    } catch {
+      /* sem problema */
+    }
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file) {
+      setNote({ type: "error", text: "O navegador não entregou o arquivo escolhido. Tente de novo." });
+      return;
+    }
     setBusy(true);
-    setNote(null);
+    setNote({ type: "info", text: `Arquivo recebido: ${file.name || "foto"} (${(file.size / 1048576).toFixed(1)} MB).` });
     try {
       // Sem checar file.type: alguns celulares enviam o tipo vazio (ex.: HEIC).
-      const blob = await prepareImageFile(file);
-      const { id: assetId, persisted } = putAsset(blob);
+      const img = await prepareImageFile(file, (text) => setNote({ type: "info", text }));
+      const { id: assetId, persisted } = putAsset(img.blob);
       // A foto entra na arte imediatamente; a gravação permanente acontece em segundo plano.
       patchSlide((s) => ({ ...s, imageAssetId: assetId }));
+      setNote({
+        type: "info",
+        text: `Foto pronta (${img.from.w}×${img.from.h} → ${img.to.w}×${img.to.h}, ${Math.round(img.blob.size / 1024)} KB).`,
+      });
       persisted.then((ok) => {
         if (!ok) {
           setNote({
             type: "warn",
-            text: "Não foi possível guardar a foto neste navegador (modo privado?). Ela aparece agora, mas some ao recarregar.",
+            text: "A foto aparece agora, mas não foi possível guardá-la neste navegador (modo privado?); ela some ao recarregar.",
           });
         }
       });
@@ -249,7 +278,7 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={openPicker}
               disabled={busy}
               className="bg-clr3 text-clr2 font-semibold px-4 py-2.5 rounded-md hover:opacity-90 disabled:opacity-60"
             >
@@ -266,7 +295,12 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
             )}
           </div>
           {note && (
-            <p className={`text-sm mt-2 ${note.type === "error" ? "text-red-700" : "text-amber-700"}`}>
+            <p
+              role="status"
+              className={`text-sm mt-2 ${
+                note.type === "error" ? "text-red-700" : note.type === "warn" ? "text-amber-700" : "text-clr1/70"
+              }`}
+            >
               {note.text}
             </p>
           )}
