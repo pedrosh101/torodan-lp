@@ -24,6 +24,12 @@ import {
   frameOf,
 } from "../types";
 
+// Telas 3× (iPhones) gastam muita memória no canvas: 2× já é nítido e evita
+// que o navegador do celular recarregue a página ao voltar da galeria.
+if (typeof window !== "undefined") {
+  Konva.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+}
+
 export type ArtCanvasProps = {
   template: Template;
   /** Opções globais da arte (formato, paleta, alinhamento, logo). */
@@ -48,6 +54,14 @@ export type ArtCanvasProps = {
 
 const resolve = (fill: Fill, p: Palette): string =>
   fill.startsWith("#") ? fill : p[fill as keyof Palette];
+
+/** Cor de título escolhida pelo usuário (token da marca ou hex). */
+export function resolveTitleColor(value: string, brand: Brand): string {
+  if (value === "accent") return brand.accent;
+  if (value === "primary") return brand.primary;
+  if (value === "secondary") return brand.secondary;
+  return value;
+}
 
 function useHtmlImage(url: string | null): HTMLImageElement | null {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -167,6 +181,7 @@ function TextNode({
   brand,
   userAlign,
   fontsKey,
+  colorOverride,
 }: {
   l: TextLayer;
   value: string;
@@ -174,6 +189,7 @@ function TextNode({
   brand: Brand;
   userAlign: ArtState["align"];
   fontsKey: number;
+  colorOverride?: string;
 }) {
   const fonts = FONT_STYLES[brand.fontStyle];
   const family =
@@ -198,7 +214,7 @@ function TextNode({
       fontStyle={String(weight)}
       fontSize={size}
       lineHeight={l.lineHeight ?? 1.2}
-      fill={resolve(l.color, p)}
+      fill={colorOverride ?? resolve(l.color, p)}
       align={align}
       verticalAlign={l.valign ?? "top"}
       wrap={l.single ? "none" : "word"}
@@ -472,6 +488,11 @@ export default function ArtCanvas({
                   brand={brand}
                   userAlign={state.align}
                   fontsKey={fontsKey}
+                  colorOverride={
+                    l.field === "title" && slide.titleColor
+                      ? resolveTitleColor(slide.titleColor, brand)
+                      : undefined
+                  }
                 />
               );
             }

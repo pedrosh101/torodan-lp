@@ -298,8 +298,10 @@ function EditorScreen({
     />
   );
 
+  // data-lenis-prevent: o site usa Lenis (scroll suave global), que captura a roda do
+  // mouse e impediria a rolagem do painel lateral.
   return (
-    <div className="h-dvh flex flex-col bg-clr2 text-clr1 overflow-hidden">
+    <div data-lenis-prevent className="h-dvh flex flex-col bg-clr2 text-clr1 overflow-hidden">
       <header className="shrink-0 border-b border-clr1/10 bg-clr2 px-2 sm:px-5 py-2 flex items-center gap-2">
         <Link
           href="/creative/painel"

@@ -236,6 +236,8 @@ export type Slide = {
   fields: Partial<Record<FieldKey, string>>;
   /** Id da foto salva no armazenamento de assets. */
   imageAssetId: string | null;
+  /** Cor do título: "accent" | "primary" | "secondary" (da marca) ou #hex. Ausente = automática. */
+  titleColor?: string;
 };
 
 /** Estado editável de uma arte (é o que entra no histórico de desfazer). */

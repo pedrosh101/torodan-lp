@@ -128,29 +128,35 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
     );
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
     setBusy(true);
     setNote(null);
     try {
       // Sem checar file.type: alguns celulares enviam o tipo vazio (ex.: HEIC).
       const blob = await prepareImageFile(file);
-      const { id: assetId, persisted } = await putAsset(blob);
+      const { id: assetId, persisted } = putAsset(blob);
+      // A foto entra na arte imediatamente; a gravação permanente acontece em segundo plano.
       patchSlide((s) => ({ ...s, imageAssetId: assetId }));
-      if (!persisted) {
-        setNote({
-          type: "warn",
-          text: "Não foi possível guardar a foto neste navegador (modo privado?). Ela aparece agora, mas some ao recarregar.",
-        });
-      }
-    } catch {
+      persisted.then((ok) => {
+        if (!ok) {
+          setNote({
+            type: "warn",
+            text: "Não foi possível guardar a foto neste navegador (modo privado?). Ela aparece agora, mas some ao recarregar.",
+          });
+        }
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
       setNote({
         type: "error",
-        text: "Não conseguimos abrir essa imagem. Tente uma foto JPG ou PNG.",
+        text: `Não conseguimos abrir essa imagem. Tente uma foto JPG ou PNG. (${detail})`,
       });
     } finally {
       setBusy(false);
+      // Só limpa o campo no fim, depois de ler o arquivo.
+      input.value = "";
     }
   }
 
@@ -324,9 +330,17 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
     }
 
     case "style": {
-      const hasAlignable = getLayout(kind, slide.layoutId)
-        .build(frameOf(state.format))
-        .some((l) => l.type === "text" && l.alignable);
+      const layers = getLayout(kind, slide.layoutId).build(frameOf(state.format));
+      const hasAlignable = layers.some((l) => l.type === "text" && l.alignable);
+      const hasTitle = layers.some((l) => l.type === "text" && l.field === "title");
+      const titleSwatches = [
+        { value: "auto", label: "Automática (segue a paleta)", color: null },
+        { value: "#FFFFFF", label: "Branco", color: "#FFFFFF" },
+        { value: "#14141A", label: "Escuro", color: "#14141A" },
+        { value: "accent", label: "Cor de destaque da marca", color: brand.accent },
+        { value: "primary", label: "Cor principal da marca", color: brand.primary },
+        { value: "secondary", label: "Cor secundária da marca", color: brand.secondary },
+      ];
       return (
         <>
           <Section title="Cores">
@@ -382,6 +396,69 @@ function Block({ id, template, state, index, brand, hasImage, onChange, ops }: P
                   </button>
                 ))}
               </div>
+            </Section>
+          )}
+
+          {hasTitle && (
+            <Section title="Cor do título">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {titleSwatches.map((sw) => {
+                  const active = (slide.titleColor ?? "auto") === sw.value;
+                  return (
+                    <button
+                      key={sw.value}
+                      type="button"
+                      title={sw.label}
+                      aria-label={sw.label}
+                      aria-pressed={active}
+                      onClick={() =>
+                        patchSlide((s) => {
+                          const next = { ...s };
+                          if (sw.value === "auto") delete next.titleColor;
+                          else next.titleColor = sw.value;
+                          return next;
+                        })
+                      }
+                      className={`h-10 w-10 rounded-full border-2 flex items-center justify-center text-xs font-semibold ${
+                        active ? "border-clr1 ring-2 ring-clr1 ring-offset-2 ring-offset-clr2" : "border-clr1/25"
+                      }`}
+                      style={sw.color ? { background: sw.color } : undefined}
+                    >
+                      {sw.color ? "" : "A"}
+                    </button>
+                  );
+                })}
+                <label
+                  title="Outra cor"
+                  className="relative h-10 w-10 rounded-full border-2 border-dashed border-clr1/40 flex items-center justify-center cursor-pointer text-lg"
+                >
+                  +
+                  <input
+                    type="color"
+                    aria-label="Escolher outra cor para o título"
+                    value={/^#[0-9a-fA-F]{6}$/.test(slide.titleColor ?? "") ? slide.titleColor : "#FFFFFF"}
+                    onChange={(e) => patchSlide((s) => ({ ...s, titleColor: e.target.value.toUpperCase() }))}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+              <p className="text-xs text-clr1/60 mt-2">
+                {slide.titleColor ? "Cor personalizada neste slide." : "Automática: segue a paleta."}
+              </p>
+              {template.carousel && slide.titleColor && (
+                <button
+                  type="button"
+                  className={`${smallBtn} mt-3`}
+                  onClick={() =>
+                    onChange((st) => ({
+                      ...st,
+                      slides: st.slides.map((s) => ({ ...s, titleColor: slide.titleColor })),
+                    }))
+                  }
+                >
+                  Aplicar a todos os slides
+                </button>
+              )}
             </Section>
           )}
 
